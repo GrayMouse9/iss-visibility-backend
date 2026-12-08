@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"time"
@@ -20,8 +21,8 @@ type ObservationPointWithLikes struct {
 }
 
 // LEFT JOIN оставляет в выборке и услуги, которые никто не отметил.
-func (r *Repository) observationPointsWithLikes(userID uint) *gorm.DB {
-	return r.db.Model(&ds.ObservationPoint{}).
+func observationPointsWithLikes(db *gorm.DB, userID uint) *gorm.DB {
+	return db.Model(&ds.ObservationPoint{}).
 		Select(`observation_points.*,
 		        COUNT(observation_point_likes.id) AS likes,
 		        COALESCE(MAX(CASE WHEN observation_point_likes.user_id = ? THEN 1 ELSE 0 END), 0) AS liked`,
@@ -45,20 +46,70 @@ func one(query *gorm.DB) (ObservationPointWithLikes, error) {
 }
 
 // Фильтрация по широте выполняется базой, а не приложением.
-func (r *Repository) PublishedObservationPoints(userID uint, minLatitude float64) ([]ObservationPointWithLikes, error) {
+func (r *Repository) PublishedObservationPoints(userID uint, minLatitude float64, limit, offset *int) ([]ObservationPointWithLikes, int64, error) {
 	var points []ObservationPointWithLikes
+	var total int64
 
-	err := r.observationPointsWithLikes(userID).
-		Where("status = ? AND latitude >= ?", ds.StatusPublished, minLatitude).
-		Order("observation_points.id").
-		Scan(&points).Error
+	filter := func(db *gorm.DB) *gorm.DB {
+		return db.Where("observation_points.status = ? AND observation_points.latitude >= ?", ds.StatusPublished, minLatitude)
+	}
+	catalog := func(db *gorm.DB) *gorm.DB {
+		return observationPointsWithLikes(db, userID).Scopes(filter).Order("observation_points.id")
+	}
+	if limit == nil && offset == nil {
+		err := catalog(r.db).Scan(&points).Error
+		return points, total, err
+	}
 
-	return points, err
+	// Подсчёт и страница видят одно и то же состояние каталога.
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&ds.ObservationPoint{}).Scopes(filter).Count(&total).Error; err != nil {
+			return err
+		}
+
+		query := catalog(tx)
+		if limit != nil {
+			query = query.Limit(*limit)
+		}
+		if offset != nil {
+			query = query.Offset(*offset)
+		}
+		return query.Scan(&points).Error
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	return points, total, err
+}
+
+func (r *Repository) RandomPublishedObservationPointIDs(ctx context.Context, previous []uint) ([]uint, error) {
+	const feedSize = 100
+	var ids []uint
+
+	published := r.db.WithContext(ctx).Model(&ds.ObservationPoint{}).
+		Where("status = ?", ds.StatusPublished).
+		Order("RANDOM()")
+	query := published.Session(&gorm.Session{})
+	if len(previous) > 0 {
+		query = query.Where("id NOT IN ?", previous)
+	}
+	if err := query.Limit(feedSize).Pluck("id", &ids).Error; err != nil {
+		return nil, err
+	}
+
+	// В маленьком каталоге дополняем набор точками из предыдущей сотни.
+	if len(ids) < feedSize && len(previous) > 0 {
+		var remaining []uint
+		if err := published.Where("id IN ?", previous).
+			Limit(feedSize-len(ids)).Pluck("id", &remaining).Error; err != nil {
+			return nil, err
+		}
+		ids = append(ids, remaining...)
+	}
+	return ids, nil
 }
 
 func (r *Repository) PublishedObservationPointByID(userID, id uint) (ObservationPointWithLikes, error) {
 	// Единственный метод, написанный на чистом SQL: остальные собраны средствами GORM.
-	query := `SELECT observation_points.id, name, description, status, image_url, video_url,
+	query := `SELECT observation_points.id, name, COALESCE(description, ''), status,
+	                 COALESCE(image_url, ''), COALESCE(video_url, ''),
 	                 latitude, longitude, date_created, date_formed, creator_id,
 	                 COUNT(observation_point_likes.id) AS likes,
 	                 COALESCE(MAX(CASE WHEN observation_point_likes.user_id = $1
@@ -112,27 +163,9 @@ func (r *Repository) PublishedObservationPointByID(userID, id uint) (Observation
 	return point, nil
 }
 
-func (r *Repository) FirstPublishedObservationPoint(userID uint) (ObservationPointWithLikes, error) {
-	return one(r.observationPointsWithLikes(userID).
-		Where("status = ?", ds.StatusPublished).
-		Order("observation_points.id"))
-}
-
-func (r *Repository) NextPublishedObservationPoint(userID, id uint) (ObservationPointWithLikes, error) {
-	point, err := one(r.observationPointsWithLikes(userID).
-		Where("status = ? AND observation_points.id > ?", ds.StatusPublished, id).
-		Order("observation_points.id"))
-
-	if errors.Is(err, ErrNotFound) {
-		return r.FirstPublishedObservationPoint(userID) // дошли до конца — возвращаемся к началу
-	}
-
-	return point, err
-}
-
 // Черновик у пользователя один — это держит индекс idx_one_draft_per_creator.
 func (r *Repository) DraftObservationPoint(userID uint) (ObservationPointWithLikes, error) {
-	return one(r.observationPointsWithLikes(userID).
+	return one(observationPointsWithLikes(r.db, userID).
 		Where("status = ? AND creator_id = ?", ds.StatusDraft, userID))
 }
 

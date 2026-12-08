@@ -74,8 +74,11 @@ func (h *Handler) respondFeedPoint(
 // @Tags Точки наблюдения
 // @Produce json
 // @Param min_latitude query number false "Минимальная широта, от -90 до 90"
+// @Param limit query integer false "Максимальное количество точек в ответе" minimum(1) maximum(100)
+// @Param offset query integer false "Количество пропускаемых точек" minimum(0) default(0)
 // @Success 200 {array} dto.ObservationPointList
-// @Failure 400 "Недопустимое значение широты"
+// @Header 200 {integer} X-Total-Count "Количество точек с учётом фильтра при передаче limit или offset"
+// @Failure 400 "Недопустимое значение широты, limit или offset"
 // @Failure 500
 // @Router /observation_points [get]
 func (h *Handler) GetObservationPoints(ctx *gin.Context) {
@@ -91,10 +94,33 @@ func (h *Handler) GetObservationPoints(ctx *gin.Context) {
 		minLatitude = value
 	}
 
-	points, err := h.Repository.PublishedObservationPoints(userID, minLatitude)
+	var limit, offset *int
+	if query, present := ctx.GetQuery("limit"); present {
+		value, err := strconv.Atoi(query)
+		if err != nil || value < 1 || value > 100 {
+			ctx.Status(http.StatusBadRequest)
+			return
+		}
+		limit = &value
+	}
+
+	if query, present := ctx.GetQuery("offset"); present {
+		value, err := strconv.Atoi(query)
+		if err != nil || value < 0 {
+			ctx.Status(http.StatusBadRequest)
+			return
+		}
+		offset = &value
+	}
+
+	points, total, err := h.Repository.PublishedObservationPoints(userID, minLatitude, limit, offset)
 	if err != nil {
 		h.errorHandler(ctx, http.StatusInternalServerError, err)
 		return
+	}
+
+	if limit != nil || offset != nil {
+		ctx.Header("X-Total-Count", strconv.FormatInt(total, 10))
 	}
 
 	ctx.JSON(http.StatusOK, dto.NewObservationPointLists(points, userID))
@@ -103,36 +129,44 @@ func (h *Handler) GetObservationPoints(ctx *gin.Context) {
 // GetFeed GET /api/observation_points/feed — лента, всегда ровно одна запись.
 //
 // @Summary Лента
-// @Description Ровно одна услуга: без параметра — первая, с after — следующая за указанной. Когда следующей нет, лента замыкается на первую. Без токена или с недействительным токеном запрос выполняется как гостевой: liked всегда 0.
+// @Description Без параметров возвращает первую точку из набора сессии, с id — указанную точку, с after — следующую в порядке Redis. После последней точки создаётся новый случайный набор. Прямой переход к точке вне текущего набора открывает эту точку, затем «Далее» ведёт к началу набора. Без действительного токена liked равен 0.
 // @Tags Точки наблюдения
 // @Produce json
+// @Param id query integer false "Идентификатор точки для прямого открытия"
 // @Param after query integer false "Идентификатор предыдущей показанной услуги"
 // @Success 200 {object} dto.ObservationPointFeed
-// @Failure 400 "Недопустимый идентификатор"
-// @Failure 404 "Опубликованных услуг нет"
+// @Failure 400 "Недопустимый идентификатор или оба параметра переданы одновременно"
+// @Failure 404 "Опубликованных точек нет или указанная точка недоступна"
 // @Failure 500
 // @Router /observation_points/feed [get]
 func (h *Handler) GetFeed(ctx *gin.Context) {
-	userID := currentUserID(ctx)
-
-	var (
-		point repository.ObservationPointWithLikes
-		err   error
-	)
-
-	if afterStr := strings.TrimSpace(ctx.Query("after")); afterStr == "" {
-		point, err = h.Repository.FirstPublishedObservationPoint(userID)
-	} else {
-		var afterID uint64
-		afterID, err = strconv.ParseUint(afterStr, 10, 64)
-		if err != nil || afterID == 0 {
-			ctx.Status(http.StatusBadRequest)
-			return
-		}
-
-		point, err = h.Repository.NextPublishedObservationPoint(userID, uint(afterID))
+	id, ok := optionalFeedID(ctx, "id")
+	if !ok {
+		return
+	}
+	after, ok := optionalFeedID(ctx, "after")
+	if !ok {
+		return
+	}
+	if id != 0 && after != 0 {
+		ctx.Status(http.StatusBadRequest)
+		return
 	}
 
+	ctx.Header("Cache-Control", "no-store")
+	sessionID, ids, err := h.loadFeedSession(ctx)
+	if err != nil {
+		h.errorHandler(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	userID := currentUserID(ctx)
+	if id != 0 {
+		point, err := h.Repository.PublishedObservationPointByID(userID, id)
+		h.respondFeedPoint(ctx, point, err)
+		return
+	}
+	point, err := h.nextSessionFeedPoint(ctx.Request.Context(), sessionID, ids, userID, after)
 	h.respondFeedPoint(ctx, point, err)
 }
 

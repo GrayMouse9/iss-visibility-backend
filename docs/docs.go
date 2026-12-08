@@ -31,6 +31,22 @@ const docTemplate = `{
                         "description": "Минимальная широта, от -90 до 90",
                         "name": "min_latitude",
                         "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "description": "Максимальное количество точек в ответе",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "default": 0,
+                        "description": "Количество пропускаемых точек",
+                        "name": "offset",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -41,10 +57,16 @@ const docTemplate = `{
                             "items": {
                                 "$ref": "#/definitions/dto.ObservationPointList"
                             }
+                        },
+                        "headers": {
+                            "X-Total-Count": {
+                                "type": "integer",
+                                "description": "Количество точек с учётом фильтра при передаче limit или offset"
+                            }
                         }
                     },
                     "400": {
-                        "description": "Недопустимое значение широты"
+                        "description": "Недопустимое значение широты, limit или offset"
                     },
                     "500": {
                         "description": "Internal Server Error"
@@ -147,7 +169,7 @@ const docTemplate = `{
         },
         "/observation_points/feed": {
             "get": {
-                "description": "Ровно одна услуга: без параметра — первая, с after — следующая за указанной. Когда следующей нет, лента замыкается на первую. Без токена или с недействительным токеном запрос выполняется как гостевой: liked всегда 0.",
+                "description": "Без параметров возвращает первую точку из набора сессии, с id — указанную точку, с after — следующую в порядке Redis. После последней точки создаётся новый случайный набор. Прямой переход к точке вне текущего набора открывает эту точку, затем «Далее» ведёт к началу набора. Без действительного токена liked равен 0.",
                 "produces": [
                     "application/json"
                 ],
@@ -156,6 +178,12 @@ const docTemplate = `{
                 ],
                 "summary": "Лента",
                 "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Идентификатор точки для прямого открытия",
+                        "name": "id",
+                        "in": "query"
+                    },
                     {
                         "type": "integer",
                         "description": "Идентификатор предыдущей показанной услуги",
@@ -171,10 +199,10 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Недопустимый идентификатор"
+                        "description": "Недопустимый идентификатор или оба параметра переданы одновременно"
                     },
                     "404": {
-                        "description": "Опубликованных услуг нет"
+                        "description": "Опубликованных точек нет или указанная точка недоступна"
                     },
                     "500": {
                         "description": "Internal Server Error"

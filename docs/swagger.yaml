@@ -137,17 +137,34 @@ paths:
         in: query
         name: min_latitude
         type: number
+      - description: Максимальное количество точек в ответе
+        in: query
+        maximum: 100
+        minimum: 1
+        name: limit
+        type: integer
+      - default: 0
+        description: Количество пропускаемых точек
+        in: query
+        minimum: 0
+        name: offset
+        type: integer
       produces:
       - application/json
       responses:
         "200":
           description: OK
+          headers:
+            X-Total-Count:
+              description: Количество точек с учётом фильтра при передаче limit или
+                offset
+              type: integer
           schema:
             items:
               $ref: '#/definitions/dto.ObservationPointList'
             type: array
         "400":
-          description: Недопустимое значение широты
+          description: Недопустимое значение широты, limit или offset
         "500":
           description: Internal Server Error
       summary: Список точек наблюдения
@@ -317,11 +334,16 @@ paths:
       - Точки наблюдения
   /observation_points/feed:
     get:
-      description: 'Ровно одна услуга: без параметра — первая, с after — следующая
-        за указанной. Когда следующей нет, лента замыкается на первую. Без токена
-        или с недействительным токеном запрос выполняется как гостевой: liked всегда
-        0.'
+      description: Без параметров возвращает первую точку из набора сессии, с id —
+        указанную точку, с after — следующую в порядке Redis. После последней точки
+        создаётся новый случайный набор. Прямой переход к точке вне текущего набора
+        открывает эту точку, затем «Далее» ведёт к началу набора. Без действительного
+        токена liked равен 0.
       parameters:
+      - description: Идентификатор точки для прямого открытия
+        in: query
+        name: id
+        type: integer
       - description: Идентификатор предыдущей показанной услуги
         in: query
         name: after
@@ -334,9 +356,9 @@ paths:
           schema:
             $ref: '#/definitions/dto.ObservationPointFeed'
         "400":
-          description: Недопустимый идентификатор
+          description: Недопустимый идентификатор или оба параметра переданы одновременно
         "404":
-          description: Опубликованных услуг нет
+          description: Опубликованных точек нет или указанная точка недоступна
         "500":
           description: Internal Server Error
       summary: Лента
