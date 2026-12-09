@@ -22,15 +22,15 @@ type ObservationPoint struct {
 	DateFormed  *time.Time `json:"date_formed"`
 }
 
-// ObservationPointList — ответ метода списка. Встроенная структура даёт плоский
-// JSON: поля услуги и признак is_mine лежат в нём на одном уровне.
+// ObservationPointList — ответ метода списка с английским описанием для поиска
+// и признаком is_mine.
 type ObservationPointList struct {
 	ObservationPoint
-	IsMine int `json:"is_mine"`
+	DescriptionEN string `json:"description_en,omitempty"`
+	IsMine        int    `json:"is_mine"`
 }
 
-// ObservationPointFeed — ответ ленты. От списка отличается только признаком:
-// в ленте важно, отметил ли услугу текущий пользователь, а не кто её создал.
+// ObservationPointFeed — ответ ленты с признаком liked для текущего пользователя.
 type ObservationPointFeed struct {
 	ObservationPoint
 	Liked int `json:"liked"`
@@ -70,6 +70,7 @@ func NewObservationPointList(p repository.ObservationPointWithLikes, currentUser
 
 	return ObservationPointList{
 		ObservationPoint: baseObservationPoint(p),
+		DescriptionEN:    p.DescriptionEN,
 		IsMine:           isMine,
 	}
 }

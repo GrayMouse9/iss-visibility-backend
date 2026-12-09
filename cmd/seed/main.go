@@ -71,6 +71,9 @@ func main() {
 		{
 			Name:        "Обсерватория Джемини-Север, Мауна-Кеа",
 			Description: "Восьмиметровый телескоп на вершине вулкана, 4200 м над уровнем моря. Выше обсерватории остаётся лишь 40 % воздуха, и он почти не искажает изображение.",
+
+			DescriptionEN: "The Milky Way shines above a mountain observatory on Mauna Kea.",
+
 			Status:      ds.StatusPublished,
 			ImageURL:    media + "/maunakea.jpg",
 			VideoURL:    media + "/maunakea.mp4",
@@ -83,6 +86,9 @@ func main() {
 		{
 			Name:        "Национальная обсерватория Китт-Пик, Аризона",
 			Description: "Более двадцати телескопов на одной горе в пустыне Сонора. Ясных ночей здесь около 260 в году, что делает площадку удобной для регулярных наблюдений.",
+
+			DescriptionEN: "A full moon rises behind the silhouette of an observatory dome in Arizona.",
+
 			Status:      ds.StatusPublished,
 			ImageURL:    media + "/kittpeak.jpg",
 			VideoURL:    media + "/kittpeak.mp4",
@@ -108,6 +114,9 @@ func main() {
 		{
 			Name:        "Обсерватория ALMA, плато Чахнантор",
 			Description: "Шестьдесят шесть антенн на высоте 5000 м — самая высокогорная обсерватория мира. Воздух предельно сух, помех для наблюдения практически нет.",
+
+			DescriptionEN: "Large radio telescope dishes stand under a starry sky on the Chajnantor plateau.",
+
 			Status:      ds.StatusPublished,
 			ImageURL:    media + "/alma.jpg",
 			VideoURL:    media + "/alma.mp4",
@@ -120,6 +129,9 @@ func main() {
 		{
 			Name:        "Паранальская обсерватория, Атакама",
 			Description: "Четыре восьмиметровых телескопа в пустыне Атакама. Осадки здесь почти не выпадают, а ясных ночей больше трёхсот в году.",
+
+			DescriptionEN: "A laser beam crosses the night sky above telescope domes in the Atacama Desert.",
+
 			Status:      ds.StatusPublished,
 			ImageURL:    media + "/paranal.jpg",
 			VideoURL:    media + "/paranal.mp4",
